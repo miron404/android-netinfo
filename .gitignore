@@ -1,0 +1,20 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+app/build/
+build/
+
+# The wrapper JAR is a binary; CI regenerates it with `gradle wrapper`.
+gradle/wrapper/gradle-wrapper.jar
+
+# Signing material must never be committed.
+*.jks
+*.keystore
+keystore.properties

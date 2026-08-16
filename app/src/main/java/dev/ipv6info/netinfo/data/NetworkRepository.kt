@@ -14,7 +14,6 @@ import android.net.RouteInfo
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
-import android.os.SystemClock
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import dev.ipv6info.netinfo.ip.AddressClass
@@ -104,7 +103,7 @@ class NetworkRepository(private val context: Context) {
                 val prefix = ia.networkPrefixLength.toInt()
                 val text = addressText(addr)
                 val match = richForIface.firstOrNull { it.text == text }
-                addresses += match ?: buildEntry(name, addr, prefix, null, null, null, null)
+                addresses += match ?: buildEntry(name, addr, prefix, null, null)
             }
             // Addresses Android knows about but NetworkInterface did not report (rare, but
             // happens on VPN stacks) still deserve a row.
@@ -165,8 +164,6 @@ class NetworkRepository(private val context: Context) {
         prefixLength: Int,
         flags: Int?,
         rtScope: Int?,
-        deprecationTime: Long?,
-        expirationTime: Long?,
     ): AddressEntry {
         val bytes = addr.address
         val analysis = IpAnalysis.analyze(bytes, prefixLength, flags)
@@ -178,8 +175,6 @@ class NetworkRepository(private val context: Context) {
             scopeId = (addr as? Inet6Address)?.scopeId ?: 0,
             flags = flags,
             rtScope = rtScope,
-            deprecationTime = deprecationTime,
-            expirationTime = expirationTime,
             analysis = analysis,
         )
     }
@@ -278,18 +273,10 @@ class NetworkRepository(private val context: Context) {
         val addr = la.address ?: return null
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) runCatching { la.flags }.getOrNull() else null
         val scope = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) runCatching { la.scope }.getOrNull() else null
-        val dep = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching { la.deprecationTime }.getOrNull() else null
-        val exp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching { la.expirationTime }.getOrNull() else null
-        return buildEntry(iface, addr, la.prefixLength, flags, scope, toWallClock(dep), toWallClock(exp))
-    }
-
-    /**
-     * `LinkAddress` reports lifetimes on the `SystemClock.elapsedRealtime()` timebase.
-     * Shift them onto the wall clock so the UI can print a date.
-     */
-    private fun toWallClock(t: Long?): Long? = when (t) {
-        null, AddressEntry.LIFETIME_UNKNOWN, AddressEntry.LIFETIME_PERMANENT -> t
-        else -> System.currentTimeMillis() + (t - SystemClock.elapsedRealtime())
+        // getDeprecationTime()/getExpirationTime() exist on LinkAddress but are @SystemApi,
+        // so a normal app cannot read the preferred/valid timers. The IFA_F_DEPRECATED and
+        // IFA_F_PERMANENT flags below are what is left of that information.
+        return buildEntry(iface, addr, la.prefixLength, flags, scope)
     }
 
     private fun routeEntry(route: RouteInfo) = RouteEntry(

@@ -27,7 +27,7 @@ Per address:
 | **Allocation** | Longest-prefix match against the IANA special-purpose registry: GUA, ULA, link-local, documentation (`2001:db8::/32` *and* `3fff::/20`), NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), Teredo, 6to4, ORCHIDv2, SRv6 SIDs, discard-only, benchmarking, multicast, and more — each with its RFC. |
 | **Stability** | `STABLE` (RFC 7217 opaque), `TEMPORARY` (RFC 8981 privacy), `MAC-DERIVED` (modified EUI-64), `STATIC`. Read from the kernel's `IFA_F_*` flags when Android exposes them, inferred from the bit pattern otherwise — and the UI always says which. |
 | **Interface identifier** | EUI-64 detection with the original MAC reconstructed (u/l bit flipped, `ff:fe` removed), ISATAP, embedded IPv4, subnet-router anycast, RFC 2526 reserved anycast, pseudo-random. |
-| **Lifetimes** | Preferred/valid deadlines from `LinkAddress` (Android 12+), converted from the boot clock to wall clock. |
+| **Lifetime phase** | Preferred / deprecated / tentative / permanent. The exact timers are unreachable — `LinkAddress.getExpirationTime()` is a system API — so this comes from the flags. |
 | **Kernel flags** | `TEMPORARY`, `DEPRECATED`, `TENTATIVE`, `DADFAILED`, `MANAGETEMPADDR`, `STABLE_PRIVACY`, `OPTIMISTIC`, … each with an explanation of what it means for you. |
 | **Multicast** | Scope and the T/P/R flag bits decoded, well-known groups named, solicited-node addresses recognised. |
 | **Text forms** | RFC 5952 canonical form, fully expanded form, network prefix, `ip6.arpa` reverse pointer. |
@@ -48,7 +48,7 @@ The DHCP tab, and the one that explains the thing that surprises people:
 
 Alongside it: the IPv4 DHCP lease (address, netmask, gateway, server, DNS, lease time) as far as
 `WifiManager.getDhcpInfo()` reports it, the SLAAC prefixes actually in use, the RA-learned
-default router, and per-address lifetimes.
+default router, and each IPv6 address's lifetime phase.
 
 ### Tools
 Probes that only run when you press a button:
@@ -131,7 +131,7 @@ which is where the interesting logic is verified in CI, since the rest needs a d
 - Hardware MAC addresses (hidden since Android 6).
 - `/proc/net/*` (unreadable by normal apps since Android 10) — so no raw neighbour or route tables.
 - Raw sockets — so no ping, no traceroute, no packet capture.
-- Address flags and scopes need API 29; lifetimes need API 31.
+- Address flags and scopes need API 29; exact address lifetimes are a system API and out of reach entirely.
 - SSID/BSSID need location permission *and* location services enabled.
 - RA contents, the neighbour cache and the DHCPv4 exchange itself: no public API at all.
 

@@ -27,10 +27,6 @@ import dev.ipv6info.netinfo.ui.components.colorFor
 import dev.ipv6info.netinfo.ui.components.copyToClipboard
 import dev.ipv6info.netinfo.ui.components.stabilityLabel
 import dev.ipv6info.netinfo.ui.theme.LocalStatusColors
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import kotlin.math.abs
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -92,8 +88,14 @@ fun AddressDetailScreen(entry: AddressEntry, contentPadding: PaddingValues) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Badge(stabilityLabel(a.stability), colorFor(a.stability))
                         Text(stabilityExplanation(a.stability), style = MaterialTheme.typography.bodySmall)
-                        InfoRow("Preferred until", lifetimeText(entry.deprecationTime))
-                        InfoRow("Valid until", lifetimeText(entry.expirationTime))
+                        InfoRow("Currently", lifetimeState(entry.flags))
+                        Text(
+                            "Android does not expose the preferred/valid timers to apps — " +
+                                "LinkAddress.getExpirationTime() is a system API — so the kernel flags above " +
+                                "are the only lifetime information available.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -201,22 +203,11 @@ private fun iidLabel(kind: IidKind) = when (kind) {
     IidKind.NOT_APPLICABLE -> "—"
 }
 
-private fun lifetimeText(time: Long?): String? {
-    if (time == null) return null
-    if (time == AddressEntry.LIFETIME_PERMANENT) return "permanent"
-    if (time == AddressEntry.LIFETIME_UNKNOWN) return "unknown"
-    val delta = time - System.currentTimeMillis()
-    val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(time))
-    val human = humanDuration(abs(delta))
-    return if (delta >= 0) "$stamp (in $human)" else "$stamp ($human ago)"
-}
-
-private fun humanDuration(ms: Long): String {
-    val s = ms / 1000
-    return when {
-        s < 60 -> "${s}s"
-        s < 3600 -> "${s / 60}m ${s % 60}s"
-        s < 86400 -> "${s / 3600}h ${(s % 3600) / 60}m"
-        else -> "${s / 86400}d ${(s % 86400) / 3600}h"
-    }
+/** The most the kernel flags can say about where the address is in its lifetime. */
+private fun lifetimeState(flags: Int?): String = when {
+    flags == null -> "unknown — address flags need Android 10"
+    flags and AddressFlags.TENTATIVE != 0 -> "tentative, DAD in progress"
+    flags and AddressFlags.DEPRECATED != 0 -> "deprecated — past its preferred lifetime"
+    flags and AddressFlags.PERMANENT != 0 -> "permanent — no lifetime attached"
+    else -> "preferred — inside its preferred lifetime"
 }

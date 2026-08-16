@@ -49,17 +49,9 @@ data class AddressEntry(
     val flags: Int?,
     /** RT_SCOPE_* from LinkAddress; null below API 29. */
     val rtScope: Int?,
-    /** Epoch millis, or null / [LIFETIME_PERMANENT] / [LIFETIME_UNKNOWN]. */
-    val deprecationTime: Long?,
-    val expirationTime: Long?,
     val analysis: AddressAnalysis,
 ) {
     val id: String get() = "$interfaceName|$text/$prefixLength"
-
-    companion object {
-        const val LIFETIME_UNKNOWN = -1L
-        const val LIFETIME_PERMANENT = 0L
-    }
 }
 
 data class NetworkInfo(

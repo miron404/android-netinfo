@@ -95,7 +95,8 @@ private val LIMITATIONS = listOf(
     "Hardware MAC addresses: hidden since Android 6. NetworkInterface.getHardwareAddress() returns null.",
     "/proc/net/* : unreadable by normal apps since Android 10, so no raw route, neighbour or socket tables.",
     "Raw sockets: not permitted, so there is no ping, no traceroute and no DHCP packet capture.",
-    "Address flags and scopes: available from Android 10 (API 29); address lifetimes from Android 12 (API 31).",
+    "Address flags and scopes: available from Android 10 (API 29). Exact preferred/valid lifetimes are not — " +
+        "LinkAddress.getExpirationTime() is a system API, so only the DEPRECATED/PERMANENT flags survive.",
     "SSID and BSSID: hidden unless location permission is granted and location services are on.",
     "Neighbour cache, RA contents and the DHCPv4 packet exchange are not exposed in any public API.",
 )

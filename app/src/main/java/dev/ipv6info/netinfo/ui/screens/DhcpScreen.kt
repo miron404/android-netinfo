@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import dev.ipv6info.netinfo.data.Snapshot
+import dev.ipv6info.netinfo.ip.AddressFlags
 import dev.ipv6info.netinfo.ui.components.Badge
 import dev.ipv6info.netinfo.ui.components.InfoRow
 import dev.ipv6info.netinfo.ui.components.SectionCard
@@ -125,26 +126,23 @@ fun DhcpScreen(snapshot: Snapshot, contentPadding: PaddingValues) {
         }
 
         item {
-            SectionCard("Address lifetimes", subtitle = "Android 12+ reports these per address") {
+            SectionCard("Address lifetimes", subtitle = "what the kernel flags still reveal") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val withLifetimes = snapshot.allAddresses.filter {
-                        it.isV6 && it.expirationTime != null && it.expirationTime > 0
-                    }
-                    if (withLifetimes.isEmpty()) {
+                    Text(
+                        "The exact preferred/valid timers are not readable: LinkAddress does have " +
+                            "getDeprecationTime() and getExpirationTime(), but both are system APIs. " +
+                            "What is left is the phase each address is in, from its IFA_F_* flags.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    val v6 = snapshot.allAddresses.filter { it.isV6 }
+                    for (a in v6) {
                         Text(
-                            "No lifetimes available. LinkAddress.getExpirationTime() needs Android 12 (API 31); " +
-                                "below that the kernel's valid/preferred timers are not exposed to apps.",
-                            style = MaterialTheme.typography.bodySmall,
+                            "${a.text}/${a.prefixLength}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            modifier = Modifier.padding(top = 6.dp),
                         )
-                    } else {
-                        for (a in withLifetimes) {
-                            Text(
-                                "${a.text}/${a.prefixLength}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            )
-                            InfoRow("  preferred", remaining(a.deprecationTime))
-                            InfoRow("  valid", remaining(a.expirationTime))
-                        }
+                        InfoRow("  phase", phaseOf(a.flags))
+                        InfoRow("  on", a.interfaceName)
                     }
                 }
             }
@@ -154,13 +152,10 @@ fun DhcpScreen(snapshot: Snapshot, contentPadding: PaddingValues) {
     }
 }
 
-private fun remaining(time: Long?): String {
-    if (time == null || time <= 0) return "—"
-    val s = (time - System.currentTimeMillis()) / 1000
-    if (s < 0) return "expired"
-    return when {
-        s < 3600 -> "${s / 60} min left"
-        s < 86400 -> "${s / 3600} h ${(s % 3600) / 60} min left"
-        else -> "${s / 86400} d ${(s % 86400) / 3600} h left"
-    }
+private fun phaseOf(flags: Int?): String = when {
+    flags == null -> "unknown (needs Android 10)"
+    flags and AddressFlags.TENTATIVE != 0 -> "tentative — DAD running"
+    flags and AddressFlags.DEPRECATED != 0 -> "deprecated — not used for new connections"
+    flags and AddressFlags.PERMANENT != 0 -> "permanent — no lifetime"
+    else -> "preferred"
 }

@@ -295,11 +295,8 @@ class NetworkRepository(private val context: Context) {
         } else {
             null
         },
-        mtu = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { route.mtu }.getOrNull()?.takeIf { it > 0 }
-        } else {
-            null
-        },
+        // RouteInfo.getMtu() exists from API 33 but is @SystemApi; the link-wide
+        // LinkProperties.getMtu() below is the only MTU a normal app can read.
     )
 
     // ---- Wi-Fi, DHCPv4, cellular ---------------------------------------------------------

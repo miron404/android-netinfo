@@ -89,7 +89,6 @@ data class RouteEntry(
     val interfaceName: String?,
     val isDefault: Boolean,
     val type: String?,
-    val mtu: Int?,
 )
 
 data class WifiSummary(

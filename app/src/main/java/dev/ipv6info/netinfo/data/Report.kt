@@ -36,7 +36,7 @@ object Report {
             appendLine("    bandwidth    : ${n.downstreamKbps} / ${n.upstreamKbps} kbps (down/up)")
             for (r in n.routes) {
                 appendLine("    route        : ${r.destination} via ${r.gateway ?: "on-link"} dev ${r.interfaceName ?: "-"}" +
-                    (if (r.isDefault) " [default]" else "") + (r.mtu?.let { " mtu $it" } ?: ""))
+                    (if (r.isDefault) " [default]" else ""))
             }
             appendLine()
         }

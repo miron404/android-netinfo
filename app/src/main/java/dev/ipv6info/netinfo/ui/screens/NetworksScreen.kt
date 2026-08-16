@@ -155,7 +155,6 @@ private fun NetworkCard(
                             append(r.gateway ?: "on-link")
                             r.interfaceName?.let { append(" dev $it") }
                             r.type?.takeIf { it != "unicast" }?.let { append(" [$it]") }
-                            r.mtu?.let { append(" mtu $it") }
                             if (r.isDefault) append("  ← default")
                         },
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),

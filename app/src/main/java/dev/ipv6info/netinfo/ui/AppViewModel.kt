@@ -46,6 +46,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _tools = MutableStateFlow(ToolsState())
     val tools: StateFlow<ToolsState> = _tools.asStateFlow()
 
+    /** Subscription id to narrow the view to, or null for every SIM at once. */
+    private val _simFilter = MutableStateFlow<Int?>(null)
+    val simFilter: StateFlow<Int?> = _simFilter.asStateFlow()
+
+    fun setSimFilter(subscriptionId: Int?) {
+        _simFilter.value = subscriptionId
+    }
+
     private var refreshJob: Job? = null
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
@@ -85,6 +93,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _refreshing.value = true
             val captured = withContext(Dispatchers.IO) { repository.capture() }
+            // A SIM that has gone away must not leave the UI filtered to nothing.
+            if (_simFilter.value != null && captured.sims.none { it.subscriptionId == _simFilter.value }) {
+                _simFilter.value = null
+            }
             _snapshot.value = captured
             _refreshing.value = false
         }

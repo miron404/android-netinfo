@@ -11,32 +11,58 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.ipv6info.netinfo.R
 import dev.ipv6info.netinfo.data.Level
 import dev.ipv6info.netinfo.ip.AddressClass
 import dev.ipv6info.netinfo.ip.Severity
 import dev.ipv6info.netinfo.ip.Stability
 import dev.ipv6info.netinfo.ui.theme.LocalStatusColors
 
+/** Small icon button that puts [text] on the clipboard. */
+@Composable
+fun CopyButton(text: String, label: String = "value", size: Dp = 32.dp) {
+    val context = LocalContext.current
+    IconButton(
+        onClick = { copyToClipboard(context, label, text) },
+        modifier = Modifier.size(size),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_copy),
+            contentDescription = "Copy $label",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(size * 0.55f),
+        )
+    }
+}
+
 @Composable
 fun SectionCard(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    /** When set, the header gets a button that copies the whole section. */
+    copyText: String? = null,
     trailing: @Composable (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -57,6 +83,7 @@ fun SectionCard(
                     }
                 }
                 trailing?.invoke()
+                if (copyText != null) CopyButton(copyText, title)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             content()
@@ -71,6 +98,8 @@ fun InfoRow(
     value: String?,
     mono: Boolean = false,
     valueColor: Color? = null,
+    /** Adds a copy button; defaults on for monospace values, which are addresses. */
+    copyable: Boolean = mono,
 ) {
     if (value == null) return
     Row(
@@ -78,10 +107,11 @@ fun InfoRow(
             .fillMaxWidth()
             .padding(vertical = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
-            modifier = Modifier.width(120.dp),
+            modifier = Modifier.width(112.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -95,6 +125,9 @@ fun InfoRow(
             },
             color = valueColor ?: MaterialTheme.colorScheme.onSurface,
         )
+        if (copyable && value.isNotBlank() && value != "—") {
+            CopyButton(value, label, size = 28.dp)
+        }
     }
 }
 

@@ -1,6 +1,5 @@
 package dev.ipv6info.netinfo.ui.screens
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -12,7 +11,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.ipv6info.netinfo.data.AddressEntry
 import dev.ipv6info.netinfo.ip.AddressFlags
@@ -24,14 +22,12 @@ import dev.ipv6info.netinfo.ui.components.InfoRow
 import dev.ipv6info.netinfo.ui.components.SectionCard
 import dev.ipv6info.netinfo.ui.components.classLabel
 import dev.ipv6info.netinfo.ui.components.colorFor
-import dev.ipv6info.netinfo.ui.components.copyToClipboard
 import dev.ipv6info.netinfo.ui.components.stabilityLabel
 import dev.ipv6info.netinfo.ui.theme.LocalStatusColors
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddressDetailScreen(entry: AddressEntry, contentPadding: PaddingValues) {
-    val context = LocalContext.current
     val a = entry.analysis
     val status = LocalStatusColors.current
 
@@ -43,10 +39,8 @@ fun AddressDetailScreen(entry: AddressEntry, contentPadding: PaddingValues) {
         item {
             SectionCard(
                 title = "Address",
-                subtitle = "tap to copy",
-                modifier = Modifier.clickable {
-                    copyToClipboard(context, "address", "${entry.text}/${entry.prefixLength}")
-                },
+                subtitle = "long-press any value to select, or use the copy buttons",
+                copyText = "${entry.text}/${entry.prefixLength}",
             ) {
                 Column {
                     InfoRow("Canonical", a.canonical, mono = true)

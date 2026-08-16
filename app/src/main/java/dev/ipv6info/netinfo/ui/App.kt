@@ -2,6 +2,7 @@ package dev.ipv6info.netinfo.ui
 
 import android.content.Intent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -39,6 +40,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.ipv6info.netinfo.data.Report
+import dev.ipv6info.netinfo.ui.components.SimFilterRow
 import dev.ipv6info.netinfo.ui.screens.AboutScreen
 import dev.ipv6info.netinfo.ui.screens.AddressDetailScreen
 import dev.ipv6info.netinfo.ui.screens.DhcpScreen
@@ -66,6 +68,7 @@ fun App(viewModel: AppViewModel = viewModel()) {
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val tools by viewModel.tools.collectAsStateWithLifecycle()
+    val simFilter by viewModel.simFilter.collectAsStateWithLifecycle()
     val backStack by navController.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
     val context = LocalContext.current
@@ -123,44 +126,53 @@ fun App(viewModel: AppViewModel = viewModel()) {
             }
         },
     ) { padding ->
-        val snap = snapshot
-        if (snap == null) {
+        val full = snapshot
+        if (full == null) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
             return@Scaffold
         }
-        NavHost(
-            navController = navController,
-            startDestination = Tab.OVERVIEW.route,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            composable(Tab.OVERVIEW.route) {
-                OverviewScreen(snap, padding) { id -> navController.navigateToAddress(id) }
-            }
-            composable(Tab.INTERFACES.route) {
-                InterfacesScreen(snap, padding) { id -> navController.navigateToAddress(id) }
-            }
-            composable(Tab.NETWORKS.route) { NetworksScreen(snap, padding) }
-            composable(Tab.DHCP.route) { DhcpScreen(snap, padding) }
-            composable(Tab.TOOLS.route) {
-                ToolsScreen(
-                    state = tools,
-                    contentPadding = padding,
-                    onHostChange = viewModel::setHost,
-                    onAllowExternal = viewModel::setAllowExternal,
-                    onRun = viewModel::runProbe,
-                )
-            }
-            composable(ROUTE_ABOUT) { AboutScreen(padding) }
-            composable(ROUTE_ADDRESS) { entry ->
-                // Navigation already percent-decodes path arguments, so the raw value is the id.
-                val id = entry.arguments?.getString("id")
-                val address = snap.allAddresses.firstOrNull { it.id == id }
-                if (address == null) {
-                    MissingAddress(padding)
-                } else {
-                    AddressDetailScreen(address, padding)
+        val snap = full.filterBySubscription(simFilter)
+        val simBar: @Composable () -> Unit = {
+            SimFilterRow(full.sims, simFilter, viewModel::setSimFilter)
+        }
+        // Everything is plain text worth copying, so make the whole tree selectable.
+        SelectionContainer {
+            NavHost(
+                navController = navController,
+                startDestination = Tab.OVERVIEW.route,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                composable(Tab.OVERVIEW.route) {
+                    OverviewScreen(snap, padding, simBar) { id -> navController.navigateToAddress(id) }
+                }
+                composable(Tab.INTERFACES.route) {
+                    InterfacesScreen(snap, padding, simBar) { id -> navController.navigateToAddress(id) }
+                }
+                composable(Tab.NETWORKS.route) { NetworksScreen(snap, padding, simBar) }
+                composable(Tab.DHCP.route) { DhcpScreen(snap, padding) }
+                composable(Tab.TOOLS.route) {
+                    ToolsScreen(
+                        state = tools,
+                        contentPadding = padding,
+                        onHostChange = viewModel::setHost,
+                        onAllowExternal = viewModel::setAllowExternal,
+                        onRun = viewModel::runProbe,
+                    )
+                }
+                composable(ROUTE_ABOUT) { AboutScreen(padding) }
+                composable(ROUTE_ADDRESS) { entry ->
+                    // Navigation already percent-decodes path arguments, so the raw value is the id.
+                    // Look in the unfiltered snapshot: an address opened before the SIM filter
+                    // changed should still render rather than vanish.
+                    val id = entry.arguments?.getString("id")
+                    val address = full.allAddresses.firstOrNull { it.id == id }
+                    if (address == null) {
+                        MissingAddress(padding)
+                    } else {
+                        AddressDetailScreen(address, padding)
+                    }
                 }
             }
         }

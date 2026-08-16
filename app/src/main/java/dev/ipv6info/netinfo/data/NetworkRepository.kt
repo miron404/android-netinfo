@@ -14,13 +14,13 @@ import android.net.RouteInfo
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.telephony.SubscriptionInfo
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import dev.ipv6info.netinfo.ip.AddressClass
-import dev.ipv6info.netinfo.ip.IidKind
 import dev.ipv6info.netinfo.ip.IpAnalysis
 import dev.ipv6info.netinfo.ip.IpText
-import dev.ipv6info.netinfo.ip.Stability
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -44,7 +44,9 @@ class NetworkRepository(private val context: Context) {
 
     fun capture(): Snapshot {
         val warnings = mutableListOf<String>()
-        val networks = collectNetworks(warnings)
+        // Subscriptions first: every cellular network is labelled with the SIM it belongs to.
+        val telephony = collectTelephony(warnings)
+        val networks = collectNetworks(warnings, telephony)
         val activeKey = try {
             connectivity?.activeNetwork?.toString()
         } catch (e: SecurityException) {
@@ -64,8 +66,7 @@ class NetworkRepository(private val context: Context) {
         val interfaces = collectInterfaces(byInterface, netByInterface, warnings)
         val wifi = collectWifi(networks, warnings)
         val dhcp = collectDhcpV4()
-        val telephony = collectTelephony()
-        val autoconf = summariseAutoconf(interfaces, networks)
+        val autoconf = Autoconf.summarise(interfaces, networks)
 
         return Snapshot(
             capturedAt = System.currentTimeMillis(),
@@ -184,7 +185,7 @@ class NetworkRepository(private val context: Context) {
 
     // ---- networks ------------------------------------------------------------------------
 
-    private fun collectNetworks(warnings: MutableList<String>): List<NetworkInfo> {
+    private fun collectNetworks(warnings: MutableList<String>, telephony: TelephonySummary?): List<NetworkInfo> {
         val cm = connectivity ?: run {
             warnings += "ConnectivityManager is unavailable."
             return emptyList()
@@ -200,11 +201,16 @@ class NetworkRepository(private val context: Context) {
             warnings += "ACCESS_NETWORK_STATE denied — only interface-level data is available."
             emptyArray<Network>()
         }
-        return all.mapNotNull { net -> describeNetwork(cm, net, net == active) }
+        return all.mapNotNull { net -> describeNetwork(cm, net, net == active, telephony) }
             .sortedWith(compareByDescending<NetworkInfo> { it.isDefault }.thenBy { it.label })
     }
 
-    private fun describeNetwork(cm: ConnectivityManager, net: Network, isDefault: Boolean): NetworkInfo? {
+    private fun describeNetwork(
+        cm: ConnectivityManager,
+        net: Network,
+        isDefault: Boolean,
+        telephony: TelephonySummary?,
+    ): NetworkInfo? {
         val caps = cm.getNetworkCapabilities(net)
         val lp = cm.getLinkProperties(net)
         if (caps == null && lp == null) return null
@@ -227,9 +233,25 @@ class NetworkRepository(private val context: Context) {
             it.isV6 && (it.analysis.addressClass == AddressClass.GLOBAL || it.analysis.addressClass == AddressClass.PRIVATE)
         }
 
+        val isCellular = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        val subIds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { caps?.subscriptionIds?.toList() }.getOrNull().orEmpty()
+        } else {
+            emptyList()
+        }
+        // Below Android 12 the only attributable case is the one internet PDN on the data SIM.
+        val guessedSub = if (subIds.isEmpty() && isCellular &&
+            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        ) {
+            telephony?.defaultDataSubscriptionId
+        } else {
+            null
+        }
+        val sim = telephony?.sims?.firstOrNull { it.subscriptionId == (subIds.firstOrNull() ?: guessedSub) }
+
         return NetworkInfo(
             key = net.toString(),
-            label = buildLabel(transports, iface),
+            label = buildLabel(transports, iface, sim, present),
             transports = transports,
             capabilities = present,
             missingCapabilities = absent,
@@ -261,13 +283,28 @@ class NetworkRepository(private val context: Context) {
                 hasV4 -> StackType.V4_ONLY
                 else -> StackType.NONE
             },
+            subscriptionIds = subIds,
+            guessedSubscriptionId = guessedSub,
+            simLabel = sim?.label,
         )
     }
 
-    private fun buildLabel(transports: List<String>, iface: String?): String {
-        val t = transports.firstOrNull()?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Network"
-        return if (iface != null) "$t · $iface" else t
-    }
+    private fun buildLabel(
+        transports: List<String>,
+        iface: String?,
+        sim: SimInfo?,
+        capabilities: List<String>,
+    ): String = buildList {
+        add(transports.firstOrNull()?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Network")
+        sim?.let { add(it.label) }
+        // Name the PDN's job, so an IMS-only bearer on the idle SIM is not a mystery.
+        if ("INTERNET" !in capabilities) {
+            listOf("IMS", "MMS", "SUPL", "DUN", "FOTA", "CBS", "IA")
+                .firstOrNull { it in capabilities }
+                ?.let { add(it) }
+        }
+        iface?.let { add(it) }
+    }.joinToString(" · ")
 
     private fun linkAddressEntry(iface: String, la: LinkAddress): AddressEntry? {
         val addr = la.address ?: return null
@@ -391,28 +428,106 @@ class NetworkRepository(private val context: Context) {
     private fun intToIpv4(value: Int): String =
         "${value and 0xFF}.${(value shr 8) and 0xFF}.${(value shr 16) and 0xFF}.${(value shr 24) and 0xFF}"
 
-    private fun collectTelephony(): TelephonySummary? {
-        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager ?: return null
+    /**
+     * Enumerates every active subscription rather than the default one. On a dual-SIM device
+     * the plain `TelephonyManager` answers for the default *voice* subscription, which is why
+     * the operator shown next to mobile data can belong to the other SIM entirely.
+     */
+    private fun collectTelephony(warnings: MutableList<String>): TelephonySummary? {
+        val baseTm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager ?: return null
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) ==
             PackageManager.PERMISSION_GRANTED
-        val type = if (granted) {
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) dataNetworkTypeName(tm.dataNetworkType) else null
-            }.getOrNull()
+
+        val defaultData = runCatching { SubscriptionManager.getDefaultDataSubscriptionId() }
+            .getOrNull()?.takeIf { it >= 0 }
+        val defaultVoice = runCatching { SubscriptionManager.getDefaultVoiceSubscriptionId() }
+            .getOrNull()?.takeIf { it >= 0 }
+        val defaultSms = runCatching { SubscriptionManager.getDefaultSmsSubscriptionId() }
+            .getOrNull()?.takeIf { it >= 0 }
+
+        val sm = ContextCompat.getSystemService(context, SubscriptionManager::class.java)
+        val active = if (granted && sm != null) {
+            runCatching { sm.activeSubscriptionInfoList }.getOrNull().orEmpty()
         } else {
-            null
+            if (sm != null && !granted) {
+                warnings += "Per-SIM details need the phone permission; without it only the default " +
+                    "subscription can be described."
+            }
+            emptyList()
         }
-        val operator = runCatching { tm.networkOperatorName }.getOrNull()?.takeIf { it.isNotBlank() }
-        val simOperator = runCatching { tm.simOperator }.getOrNull()?.takeIf { it.isNotBlank() }
-        if (operator == null && simOperator == null && type == null) return null
+
+        val sims = active.mapNotNull { info ->
+            val subId = runCatching { info.subscriptionId }.getOrNull() ?: return@mapNotNull null
+            val tm = runCatching { baseTm.createForSubscriptionId(subId) }.getOrNull() ?: baseTm
+            SimInfo(
+                subscriptionId = subId,
+                slotIndex = runCatching { info.simSlotIndex }.getOrDefault(-1),
+                displayName = runCatching { info.displayName?.toString() }.getOrNull(),
+                carrierName = runCatching { info.carrierName?.toString() }.getOrNull(),
+                mccMnc = mccMncOf(info),
+                countryIso = runCatching { info.countryIso }.getOrNull()?.takeIf { it.isNotBlank() },
+                isEmbedded = runCatching { info.isEmbedded }.getOrDefault(false),
+                isDefaultData = subId == defaultData,
+                isDefaultVoice = subId == defaultVoice,
+                isDefaultSms = subId == defaultSms,
+                networkOperatorName = runCatching { tm.networkOperatorName }.getOrNull()?.takeIf { it.isNotBlank() },
+                dataNetworkType = if (granted) {
+                    runCatching { dataNetworkTypeName(tm.dataNetworkType) }.getOrNull()
+                } else {
+                    null
+                },
+                roaming = runCatching { tm.isNetworkRoaming }.getOrNull(),
+            )
+        }.sortedBy { it.slotIndex }
+
+        if (sims.isEmpty()) {
+            // No per-subscription data: fall back to whatever the default manager says.
+            val operator = runCatching { baseTm.networkOperatorName }.getOrNull()?.takeIf { it.isNotBlank() }
+            val simOperator = runCatching { baseTm.simOperator }.getOrNull()?.takeIf { it.isNotBlank() }
+            if (operator == null && simOperator == null) return null
+            return TelephonySummary(
+                sims = listOf(
+                    SimInfo(
+                        subscriptionId = defaultData ?: -1,
+                        slotIndex = -1,
+                        displayName = null,
+                        carrierName = operator,
+                        mccMnc = simOperator,
+                        countryIso = null,
+                        isEmbedded = false,
+                        isDefaultData = true,
+                        isDefaultVoice = true,
+                        isDefaultSms = true,
+                        networkOperatorName = operator,
+                        dataNetworkType = if (granted) {
+                            runCatching { dataNetworkTypeName(baseTm.dataNetworkType) }.getOrNull()
+                        } else {
+                            null
+                        },
+                        roaming = runCatching { baseTm.isNetworkRoaming }.getOrNull(),
+                    ),
+                ),
+                defaultDataSubscriptionId = defaultData,
+                permissionGranted = granted,
+            )
+        }
+
         return TelephonySummary(
-            operatorName = operator,
-            simOperator = simOperator,
-            dataNetworkType = type,
-            roaming = runCatching { tm.isNetworkRoaming }.getOrNull(),
+            sims = sims,
+            defaultDataSubscriptionId = defaultData,
             permissionGranted = granted,
         )
     }
+
+    private fun mccMncOf(info: SubscriptionInfo): String? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val mcc = info.mccString
+            val mnc = info.mncString
+            if (mcc.isNullOrBlank() || mnc.isNullOrBlank()) null else "$mcc$mnc"
+        } else {
+            null
+        }
+    }.getOrNull()
 
     private fun dataNetworkTypeName(type: Int) = when (type) {
         TelephonyManager.NETWORK_TYPE_LTE -> "LTE"
@@ -425,103 +540,6 @@ class NetworkRepository(private val context: Context) {
         TelephonyManager.NETWORK_TYPE_IWLAN -> "IWLAN (Wi-Fi calling)"
         TelephonyManager.NETWORK_TYPE_UNKNOWN -> null
         else -> "type $type"
-    }
-
-    // ---- autoconfiguration summary -------------------------------------------------------
-
-    private fun summariseAutoconf(interfaces: List<InterfaceInfo>, networks: List<NetworkInfo>): AutoconfSummary {
-        val v6 = interfaces.flatMap { it.addresses }.filter { it.isV6 }
-        val routable = v6.filter {
-            it.analysis.addressClass == AddressClass.GLOBAL || it.analysis.addressClass == AddressClass.PRIVATE
-        }
-        val prefixes = routable.map { it.analysis.networkPrefix }.distinct()
-        val routers = networks.flatMap { it.routes }
-            .filter { it.isDefault && it.gateway?.contains(':') == true }
-            .mapNotNull { it.gateway }
-            .distinct()
-        val rdnss = networks.flatMap { it.dnsServers }.filter { it.contains(':') }.distinct()
-        val nat64 = networks.mapNotNull { it.nat64Prefix }.distinct()
-
-        val hasTemp = routable.any { it.analysis.stability == Stability.TEMPORARY }
-        val hasStable = routable.any { it.analysis.stability == Stability.STABLE }
-        val hasEui64 = v6.any { it.analysis.iid?.kind == IidKind.EUI64_UNIVERSAL }
-
-        val findings = mutableListOf<Finding>()
-        if (routable.isEmpty()) {
-            findings += Finding(
-                "No usable IPv6 address",
-                "Only link-local addresses are present. Either no router is sending Router Advertisements " +
-                    "with a prefix, or the RA carries no autonomous (A) flag.",
-                Level.WARN,
-            )
-        } else {
-            findings += Finding(
-                "IPv6 prefixes configured",
-                prefixes.joinToString(", "),
-                Level.OK,
-            )
-        }
-        if (routers.isEmpty() && routable.isNotEmpty()) {
-            findings += Finding(
-                "No IPv6 default route",
-                "Addresses exist but there is no ::/0 route, so nothing off-link is reachable over IPv6.",
-                Level.ERROR,
-            )
-        } else if (routers.isNotEmpty()) {
-            findings += Finding(
-                "Default router (from Router Advertisements)",
-                routers.joinToString(", ") + " — a link-local next hop is normal and correct for IPv6.",
-                Level.OK,
-            )
-        }
-        findings += Finding(
-            "DHCPv6",
-            "Android has never shipped a DHCPv6 client (AOSP issue 32621): there is no IA_NA address " +
-                "assignment and no DHCPv6 options. Every IPv6 address here came from SLAAC, and DNS " +
-                "servers came from the RA's RDNSS option (RFC 8106)." +
-                if (rdnss.isEmpty()) " No IPv6 DNS server was learned, which usually means the RA has no RDNSS option." else "",
-            if (rdnss.isEmpty() && routable.isNotEmpty()) Level.WARN else Level.INFO,
-        )
-        if (hasTemp && hasStable) {
-            findings += Finding(
-                "Privacy addressing active",
-                "Both a stable RFC 7217 address (used for inbound and for listening sockets) and a rotating " +
-                    "RFC 8981 temporary address (used as the source for outbound connections) are present.",
-                Level.OK,
-            )
-        } else if (routable.isNotEmpty() && !hasTemp) {
-            findings += Finding(
-                "No temporary address",
-                "Outbound connections will use a long-lived source address, which lets remote servers " +
-                    "correlate your traffic over time.",
-                Level.WARN,
-            )
-        }
-        if (hasEui64) {
-            findings += Finding(
-                "MAC-derived address present",
-                "A modified EUI-64 identifier exposes the interface's hardware address in every packet.",
-                Level.WARN,
-            )
-        }
-        if (nat64.isNotEmpty()) {
-            findings += Finding(
-                "NAT64/464XLAT",
-                "Android reports a NAT64 prefix: " + nat64.joinToString(", ") +
-                    ". IPv4 traffic is translated over an IPv6-only link, and the CLAT interface below is the local translator.",
-                Level.INFO,
-            )
-        }
-        val ulaOnly = routable.isNotEmpty() && routable.all { it.analysis.addressClass == AddressClass.PRIVATE }
-        if (ulaOnly) {
-            findings += Finding(
-                "ULA only",
-                "Only fc00::/7 addresses are configured. ULA is not routed on the Internet, so this gives " +
-                    "internal IPv6 connectivity only.",
-                Level.WARN,
-            )
-        }
-        return AutoconfSummary(prefixes, routers, hasTemp, hasStable, hasEui64, rdnss, nat64, findings)
     }
 
     // ---- capability tables ---------------------------------------------------------------

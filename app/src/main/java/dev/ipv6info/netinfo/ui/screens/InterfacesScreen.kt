@@ -25,6 +25,7 @@ import dev.ipv6info.netinfo.ui.theme.LocalStatusColors
 fun InterfacesScreen(
     snapshot: Snapshot,
     contentPadding: PaddingValues,
+    simBar: @Composable () -> Unit,
     onAddressClick: (String) -> Unit,
 ) {
     val status = LocalStatusColors.current
@@ -33,6 +34,7 @@ fun InterfacesScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(horizontal = 16.dp),
     ) {
+        item { simBar() }
         item {
             Text(
                 "Every interface the kernel exposes. Addresses shown with kernel flags come from " +
@@ -57,7 +59,7 @@ fun InterfacesScreen(
                         InfoRow("Index", iface.index.takeIf { it >= 0 }?.toString())
                         InfoRow("MTU", iface.mtu.takeIf { it > 0 }?.toString())
                         InfoRow("Hardware addr", iface.hardwareAddress ?: "hidden by Android", mono = true)
-                        InfoRow("Android network", iface.networkLabel ?: "not tracked")
+                        InfoRow("Android network", iface.networkLabel ?: "not tracked", copyable = false)
                         InfoRow(
                             "Flags",
                             listOfNotNull(

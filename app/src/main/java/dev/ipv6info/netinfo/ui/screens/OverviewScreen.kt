@@ -33,6 +33,7 @@ import dev.ipv6info.netinfo.ui.theme.LocalStatusColors
 fun OverviewScreen(
     snapshot: Snapshot,
     contentPadding: PaddingValues,
+    simBar: @Composable () -> Unit,
     onAddressClick: (String) -> Unit,
 ) {
     val status = LocalStatusColors.current
@@ -47,6 +48,7 @@ fun OverviewScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(horizontal = 16.dp),
     ) {
+        item { simBar() }
         item {
             val headline = when {
                 globals.isNotEmpty() -> "IPv6 is up"
@@ -111,7 +113,17 @@ fun OverviewScreen(
 
         if (active != null) {
             item {
-                SectionCard("Active network", subtitle = active.label) {
+                SectionCard(
+                    "Active network",
+                    subtitle = active.label,
+                    copyText = buildString {
+                        appendLine(active.label)
+                        appendLine("interface: ${active.interfaceName ?: "-"}")
+                        appendLine("dns: ${active.dnsServers.joinToString(", ").ifEmpty { "-" }}")
+                        appendLine("routes: " + active.routes.filter { it.isDefault }
+                            .joinToString("; ") { "${it.destination} via ${it.gateway ?: "on-link"}" })
+                    },
+                ) {
                     Column {
                         InfoRow("Transports", active.transports.joinToString(", ").ifEmpty { "—" })
                         InfoRow("Interface", active.interfaceName, mono = true)

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import dev.ipv6info.netinfo.data.NetworkInfo
+import dev.ipv6info.netinfo.data.SimInfo
 import dev.ipv6info.netinfo.data.Snapshot
 import dev.ipv6info.netinfo.data.StackType
 import dev.ipv6info.netinfo.ui.components.Badge
@@ -23,13 +24,35 @@ import dev.ipv6info.netinfo.ui.theme.LocalStatusColors
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun NetworksScreen(snapshot: Snapshot, contentPadding: PaddingValues) {
+fun NetworksScreen(snapshot: Snapshot, contentPadding: PaddingValues, simBar: @Composable () -> Unit) {
     val status = LocalStatusColors.current
     LazyColumn(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(horizontal = 16.dp),
     ) {
+        item { simBar() }
+
+        val sims = snapshot.sims
+        if (sims.isNotEmpty()) {
+            items(sims.size, key = { "sim-${sims[it].subscriptionId}" }) { index ->
+                SimCard(sims[index], status.good, status.warn, status.neutral)
+            }
+            if (sims.size > 1) {
+                item {
+                    Text(
+                        "Each SIM keeps its own set of bearers. The SIM that is not carrying data " +
+                            "normally still holds an IMS bearer up for VoLTE, and that bearer has its own " +
+                            "IPv6 address — which is why an address appears to belong to the \"wrong\" SIM. " +
+                            "Switching the data SIM tears down the internet bearer on the old one, so that " +
+                            "address disappears while the IMS one stays.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
         if (snapshot.networks.isEmpty()) {
             item {
                 Text(
@@ -72,20 +95,51 @@ fun NetworksScreen(snapshot: Snapshot, contentPadding: PaddingValues) {
             }
         }
 
-        snapshot.telephony?.let { tel ->
+        if (snapshot.telephony?.permissionGranted == false) {
             item {
-                SectionCard("Cellular", subtitle = tel.operatorName ?: "no operator name") {
-                    Column {
-                        InfoRow("Operator", tel.operatorName)
-                        InfoRow("SIM MCC/MNC", tel.simOperator, mono = true)
-                        InfoRow("Data network", tel.dataNetworkType ?: "needs phone permission")
-                        InfoRow("Roaming", tel.roaming?.let { if (it) "yes" else "no" })
-                    }
-                }
+                Text(
+                    "Grant the phone permission to see per-SIM details; without it Android reports only " +
+                        "the default subscription, which on a dual-SIM device is usually the voice SIM " +
+                        "rather than the data one.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalStatusColors.current.warn,
+                )
             }
         }
 
         item { Text("", modifier = Modifier.padding(bottom = 16.dp)) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SimCard(
+    sim: SimInfo,
+    good: androidx.compose.ui.graphics.Color,
+    warn: androidx.compose.ui.graphics.Color,
+    neutral: androidx.compose.ui.graphics.Color,
+) {
+    SectionCard(
+        title = sim.label,
+        subtitle = "subscription ${sim.subscriptionId}",
+        trailing = {
+            if (sim.isDefaultData) Badge("DATA", good)
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (sim.isDefaultVoice) Badge("VOICE", neutral)
+                if (sim.isDefaultSms) Badge("SMS", neutral)
+                if (sim.isEmbedded) Badge("eSIM", neutral)
+                if (sim.roaming == true) Badge("ROAMING", warn)
+            }
+            InfoRow("Slot", if (sim.slotIndex >= 0) "${sim.slotIndex + 1}" else null)
+            InfoRow("Carrier", sim.carrierName)
+            InfoRow("Registered on", sim.networkOperatorName)
+            InfoRow("MCC/MNC", sim.mccMnc, mono = true)
+            InfoRow("Country", sim.countryIso?.uppercase())
+            InfoRow("Data network", sim.dataNetworkType ?: "needs phone permission")
+        }
     }
 }
 
@@ -99,7 +153,11 @@ private fun NetworkCard(
 ) {
     SectionCard(
         title = net.label,
-        subtitle = "netId ${net.key}",
+        subtitle = buildList {
+            add("netId ${net.key}")
+            net.purposes.takeIf { it.isNotEmpty() }?.let { add("for ${it.joinToString(", ")}") }
+        }.joinToString(" · "),
+        copyText = net.dnsServers.joinToString("\n").ifEmpty { net.label },
         trailing = {
             if (net.isDefault) Badge("DEFAULT", good)
         },
@@ -123,6 +181,16 @@ private fun NetworkCard(
                 if (net.isCaptivePortal) Badge("CAPTIVE PORTAL", warn)
                 if (net.isMetered) Badge("METERED", warn)
                 if (net.isVpn) Badge("VPN", neutral)
+                for (p in net.purposes) Badge(p.uppercase(), if (p == "internet") good else neutral)
+            }
+            InfoRow("SIM", net.simLabel, copyable = false)
+            if (net.subscriptionIsGuess) {
+                Text(
+                    "SIM attribution is inferred: NetworkCapabilities.getSubscriptionIds() needs " +
+                        "Android 12, so below that only the data SIM's internet bearer can be identified.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = warn,
+                )
             }
             InfoRow("Interface", net.interfaceName, mono = true)
             InfoRow("MTU", net.mtu.takeIf { it > 0 }?.toString())

@@ -24,6 +24,11 @@ object Report {
         for (n in snapshot.networks) {
             appendLine("- ${n.label}${if (n.isDefault) "  [default]" else ""}")
             appendLine("    stack        : ${n.stackType}")
+            if (n.simLabel != null || n.subscriptionId != null) {
+                appendLine("    sim          : ${n.simLabel ?: "subId ${n.subscriptionId}"}" +
+                    if (n.subscriptionIsGuess) " (inferred)" else "")
+            }
+            if (n.purposes.isNotEmpty()) appendLine("    used for     : ${n.purposes.joinToString(", ")}")
             appendLine("    transports   : ${n.transports.joinToString(", ").ifEmpty { "-" }}")
             appendLine("    capabilities : ${n.capabilities.joinToString(", ").ifEmpty { "-" }}")
             appendLine("    mtu          : ${n.mtu}")
@@ -73,11 +78,22 @@ object Report {
         }
 
         snapshot.telephony?.let { t ->
-            appendLine("## Cellular")
-            appendLine("    operator: ${t.operatorName ?: "-"}")
-            appendLine("    sim     : ${t.simOperator ?: "-"}")
-            appendLine("    type    : ${t.dataNetworkType ?: "(needs phone permission)"}")
-            appendLine("    roaming : ${t.roaming ?: "-"}")
+            appendLine("## Cellular (${t.sims.size} active subscription(s))")
+            for (s in t.sims) {
+                val roles = buildList {
+                    if (s.isDefaultData) add("data")
+                    if (s.isDefaultVoice) add("voice")
+                    if (s.isDefaultSms) add("sms")
+                    if (s.isEmbedded) add("eSIM")
+                }
+                appendLine("- ${s.label}  subId=${s.subscriptionId}" +
+                    if (roles.isEmpty()) "" else "  [${roles.joinToString(", ")}]")
+                appendLine("    carrier : ${s.carrierName ?: "-"}")
+                appendLine("    on      : ${s.networkOperatorName ?: "-"}")
+                appendLine("    mccmnc  : ${s.mccMnc ?: "-"}")
+                appendLine("    type    : ${s.dataNetworkType ?: "(needs phone permission)"}")
+                appendLine("    roaming : ${s.roaming ?: "-"}")
+            }
             appendLine()
         }
 

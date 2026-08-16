@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -133,7 +134,8 @@ fun App(viewModel: AppViewModel = viewModel()) {
             }
             return@Scaffold
         }
-        val snap = full.filterBySubscription(simFilter)
+        // Filtering rebuilds the autoconf findings, so do it once per snapshot, not per frame.
+        val snap = remember(full, simFilter) { full.filterBySubscription(simFilter) }
         val simBar: @Composable () -> Unit = {
             SimFilterRow(full.sims, simFilter, viewModel::setSimFilter)
         }
@@ -151,7 +153,7 @@ fun App(viewModel: AppViewModel = viewModel()) {
                     InterfacesScreen(snap, padding, simBar) { id -> navController.navigateToAddress(id) }
                 }
                 composable(Tab.NETWORKS.route) { NetworksScreen(snap, padding, simBar) }
-                composable(Tab.DHCP.route) { DhcpScreen(snap, padding) }
+                composable(Tab.DHCP.route) { DhcpScreen(snap, padding, simBar) }
                 composable(Tab.TOOLS.route) {
                     ToolsScreen(
                         state = tools,

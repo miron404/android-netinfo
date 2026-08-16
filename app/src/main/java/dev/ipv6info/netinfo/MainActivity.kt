@@ -7,27 +7,43 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import dev.ipv6info.netinfo.ui.App
+import dev.ipv6info.netinfo.ui.AppViewModel
 import dev.ipv6info.netinfo.ui.theme.Ipv6InfoTheme
 
 class MainActivity : ComponentActivity() {
 
+    // Same instance the composition gets from viewModel(), since both resolve against this
+    // activity's ViewModelStore.
+    private val viewModel: AppViewModel by viewModels()
+
     /**
-     * Location is optional and only unlocks the SSID/BSSID; the app is fully usable without it,
-     * so it is asked for once and never insisted on.
+     * Location is optional and only unlocks the SSID/BSSID; the phone permission unlocks the
+     * per-SIM details. The app is fully usable without either, so they are asked for once and
+     * never insisted on — but the first capture happens before the dialog is answered, so the
+     * result has to trigger a re-read or the SIM data stays missing until a manual refresh.
      */
     private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+            if (granted.values.any { it }) viewModel.refresh()
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             Ipv6InfoTheme {
-                App()
+                App(viewModel)
             }
         }
         maybeAskForOptionalPermissions()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Coming back from Settings after switching the data SIM should show the new state.
+        viewModel.refresh()
     }
 
     private fun maybeAskForOptionalPermissions() {

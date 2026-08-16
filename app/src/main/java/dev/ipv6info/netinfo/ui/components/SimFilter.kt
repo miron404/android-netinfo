@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,23 +33,20 @@ fun SimFilterRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        FilterChip(
-            selected = selected == null,
-            onClick = { onSelect(null) },
-            label = { Text("All") },
-        )
         for (sim in sims) {
             FilterChip(
                 selected = selected == sim.subscriptionId,
                 onClick = { onSelect(sim.subscriptionId) },
                 label = {
-                    Text(sim.label + if (sim.isDefaultData) " · data" else "")
+                    DisableSelection {
+                        Text(sim.label + if (sim.isDefaultData) " · data" else "")
+                    }
                 },
             )
         }
     }
     Text(
-        "Wi-Fi and other non-cellular networks are never hidden by this filter.",
+        "One SIM at a time. Wi-Fi and other non-cellular networks are never hidden by this.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 4.dp),

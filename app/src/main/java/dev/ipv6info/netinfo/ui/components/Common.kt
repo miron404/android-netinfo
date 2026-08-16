@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -133,17 +134,21 @@ fun InfoRow(
 
 @Composable
 fun Badge(text: String, color: Color, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        modifier = modifier
-            .background(color.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
-            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        color = color,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Medium,
-        textAlign = TextAlign.Center,
-    )
+    // Badges are by far the most numerous Text nodes on screen and nobody wants to select
+    // one, so keep them out of the SelectionContainer's bookkeeping.
+    DisableSelection {
+        Text(
+            text = text,
+            modifier = modifier
+                .background(color.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            color = color,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 @Composable

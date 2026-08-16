@@ -24,13 +24,14 @@ import dev.ipv6info.netinfo.ui.components.colorFor
  * never does, and explaining that clearly is half the point of this screen.
  */
 @Composable
-fun DhcpScreen(snapshot: Snapshot, contentPadding: PaddingValues) {
+fun DhcpScreen(snapshot: Snapshot, contentPadding: PaddingValues, simBar: @Composable () -> Unit) {
     val autoconf = snapshot.autoconf
     LazyColumn(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(horizontal = 16.dp),
     ) {
+        item { simBar() }
         item {
             SectionCard("IPv6: SLAAC only", subtitle = "no DHCPv6 client exists on Android") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

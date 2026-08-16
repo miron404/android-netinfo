@@ -80,26 +80,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         super.onCleared()
     }
 
-    /** Coalesces the burst of callbacks Android fires while a link is coming up. */
+    /**
+     * Coalesces the burst of callbacks Android fires while a link is coming up. A VPN in
+     * particular rewrites its route table repeatedly, and re-capturing on each of those
+     * would rebuild the whole UI mid-scroll.
+     */
     private fun scheduleRefresh() {
         if (refreshJob?.isActive == true) return
         refreshJob = viewModelScope.launch {
-            delay(400)
+            delay(REFRESH_DEBOUNCE_MS)
             refresh()
         }
     }
 
+    /** Set while a capture is running and another request arrived; drives one more pass. */
+    private var recapture = false
+
     fun refresh() {
+        // A capture does real I/O, and onResume, the permission callback and the network
+        // callback can all land at once. Coalesce instead of piling up or dropping requests.
+        if (_refreshing.value) {
+            recapture = true
+            return
+        }
         viewModelScope.launch {
             _refreshing.value = true
-            val captured = withContext(Dispatchers.IO) { repository.capture() }
-            // A SIM that has gone away must not leave the UI filtered to nothing.
-            if (_simFilter.value != null && captured.sims.none { it.subscriptionId == _simFilter.value }) {
-                _simFilter.value = null
-            }
-            _snapshot.value = captured
+            do {
+                recapture = false
+                val captured = withContext(Dispatchers.IO) { repository.capture() }
+                _simFilter.value = resolveSimFilter(_simFilter.value, captured)
+                _snapshot.value = captured
+            } while (recapture)
             _refreshing.value = false
         }
+    }
+
+    /**
+     * There is no "all SIMs" view, so a subscription must always be selected once one is
+     * known. Keep the current choice when it still exists, otherwise fall back to the SIM
+     * carrying mobile data.
+     */
+    private fun resolveSimFilter(current: Int?, snapshot: Snapshot): Int? {
+        val sims = snapshot.sims
+        if (sims.isEmpty()) return null
+        if (current != null && sims.any { it.subscriptionId == current }) return current
+        return snapshot.telephony?.defaultDataSubscriptionId
+            ?.takeIf { id -> sims.any { it.subscriptionId == id } }
+            ?: sims.first().subscriptionId
     }
 
     // ---- tools ---------------------------------------------------------------------------
@@ -120,4 +147,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearProbe(key: String) = _tools.update { it.copy(probes = it.probes - key) }
+
+    private companion object {
+        const val REFRESH_DEBOUNCE_MS = 750L
+    }
 }

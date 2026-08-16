@@ -9,11 +9,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import dev.ipv6info.netinfo.data.NetworkInfo
+import dev.ipv6info.netinfo.data.RouteEntry
 import dev.ipv6info.netinfo.data.SimInfo
 import dev.ipv6info.netinfo.data.Snapshot
 import dev.ipv6info.netinfo.data.StackType
@@ -109,6 +116,41 @@ fun NetworksScreen(snapshot: Snapshot, contentPadding: PaddingValues, simBar: @C
 
         item { Text("", modifier = Modifier.padding(bottom = 16.dp)) }
     }
+}
+
+/**
+ * A VPN publishes its whole split-tunnel table — a few hundred routes. Rendering them all
+ * inside one lazy item is what makes this screen stutter, so only a handful are composed
+ * until asked.
+ */
+@Composable
+private fun RouteList(routes: List<RouteEntry>) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val shown = remember(routes, expanded) {
+        if (expanded) routes else routes.sortedByDescending { it.isDefault }.take(COLLAPSED_ROUTES)
+    }
+    val lines = remember(shown) { shown.map(::routeLine) }
+
+    Text("Routes (${routes.size})", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
+    for (line in lines) {
+        Text(line, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+    }
+    if (routes.size > COLLAPSED_ROUTES) {
+        TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+            Text(if (expanded) "Show fewer" else "Show all ${routes.size} routes")
+        }
+    }
+}
+
+private const val COLLAPSED_ROUTES = 6
+
+private fun routeLine(r: RouteEntry): String = buildString {
+    append(r.destination)
+    append(" via ")
+    append(r.gateway ?: "on-link")
+    r.interfaceName?.let { append(" dev $it") }
+    r.type?.takeIf { it != "unicast" }?.let { append(" [$it]") }
+    if (r.isDefault) append("  ← default")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -214,20 +256,7 @@ private fun NetworkCard(
             InfoRow("Proxy", net.httpProxy, mono = true)
 
             if (net.routes.isNotEmpty()) {
-                Text("Routes", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
-                for (r in net.routes) {
-                    Text(
-                        buildString {
-                            append(r.destination)
-                            append(" via ")
-                            append(r.gateway ?: "on-link")
-                            r.interfaceName?.let { append(" dev $it") }
-                            r.type?.takeIf { it != "unicast" }?.let { append(" [$it]") }
-                            if (r.isDefault) append("  ← default")
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    )
-                }
+                RouteList(net.routes)
             }
 
             if (net.capabilities.isNotEmpty()) {
